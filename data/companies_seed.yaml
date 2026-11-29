@@ -1,0 +1,76 @@
+# Curated companies shown in the company polls.
+# ats/slug are hints: when a company is new, the bot probes Greenhouse, Lever, Ashby,
+# SmartRecruiters and Workable using `slug` (or the name) and stores what it finds.
+# `ats: linkedin` means "search LinkedIn for this company" (for companies whose careers
+# sites have no public API; `slug` is then the name searched for).
+# `aliases` are other names job boards list the company under, so their jobs still count
+# as "tracked" (e.g. MyCareersFuture lists Meta as "Facebook Singapore").
+# Edit freely; new entries are picked up at the next start. `python -m bot.seed --refresh`
+# re-probes everything.
+
+Global Big Tech:
+  - {name: Google, ats: linkedin, aliases: [Google LLC, Alphabet, Google DeepMind, DeepMind, Google Asia Pacific]}
+  - {name: Meta, ats: linkedin, aliases: [Facebook, Meta Platforms, Instagram, WhatsApp]}
+  - {name: Microsoft, ats: linkedin, aliases: [Microsoft Corporation, LinkedIn, GitHub]}
+  - {name: Amazon, ats: amazon, aliases: [AWS, Amazon Web Services, Amazon Web Services (AWS)]}
+  - {name: Apple, ats: linkedin}
+  - {name: ByteDance / TikTok, ats: linkedin, slug: TikTok, aliases: [TikTok, ByteDance, Lark, CapCut]}
+  - {name: Stripe, slug: stripe}
+  - {name: Salesforce, ats: linkedin, aliases: [Slack, Tableau, MuleSoft]}
+  - {name: Visa, slug: visa, aliases: [Visa Inc, Visa Worldwide]}
+
+SEA Tech:
+  - {name: Grab, slug: grab, aliases: [GrabTaxi, Grab Holdings, GXS Bank]}
+  - {name: Shopee, ats: linkedin, aliases: [Sea, Sea Limited, Sea Group, Garena, Monee, SeaMoney]}
+  - {name: Lazada, ats: linkedin, aliases: [Lazada Group]}
+  - {name: GoTo, slug: gotogroup, aliases: [GoTo Group, Gojek, Tokopedia]}
+  - {name: Carousell, slug: carousell}
+  - {name: Ninja Van, slug: ninjavan, aliases: [Ninja Logistics]}
+  - {name: PropertyGuru, slug: propertyguru}
+  - {name: foodpanda, ats: linkedin, aliases: [Delivery Hero]}
+  - {name: Razer, ats: linkedin}
+  - {name: Airwallex, slug: airwallex}
+
+Finance:
+  - {name: DBS Bank, ats: linkedin, slug: DBS, aliases: [DBS]}
+  - {name: OCBC, ats: linkedin, aliases: [OCBC Bank, Oversea-Chinese Banking Corporation]}
+  - {name: UOB, ats: linkedin, aliases: [United Overseas Bank]}
+  - {name: GIC, ats: linkedin, aliases: [GIC Private Limited]}
+  - {name: Temasek, ats: linkedin, aliases: [Temasek Holdings]}
+  - {name: Standard Chartered, ats: linkedin, aliases: [Standard Chartered Bank]}
+  - {name: JPMorgan Chase, ats: linkedin, slug: JPMorgan, aliases: [JPMorgan, J.P. Morgan, JP Morgan, JPMorganChase]}
+  - {name: Goldman Sachs, ats: linkedin}
+  - {name: Wise, slug: wise}
+
+AI & Startups:
+  - {name: OpenAI, slug: openai}
+  - {name: Anthropic, slug: anthropic}
+  - {name: Databricks, slug: databricks}
+  - {name: Snowflake, slug: snowflake}
+  - {name: Canva, slug: canva}
+  - {name: Atlassian, slug: atlassian}
+  - {name: Rapyd, slug: rapyd}
+  - {name: Ascenda, slug: ascenda}
+  - {name: Hugging Face, slug: huggingface}
+
+# Singapore-based startups and scale-ups that hire tech interns. The first 8 have job boards
+# the bot reads directly; the rest are found through LinkedIn and MyCareersFuture.
+Singapore Startups:
+  - {name: Nium, slug: nium}
+  - {name: Thunes, slug: thunes}
+  - {name: Xendit, slug: xendit}
+  - {name: Tookitaki, slug: tookitaki}
+  - {name: OKX, slug: okx}
+  - {name: Doctor Anywhere, slug: doctoranywhere}
+  - {name: Funding Societies, slug: fundingsocieties, aliases: [Modalku]}
+  - {name: YouTrip, slug: youtrip}
+  - {name: ShopBack, ats: linkedin}
+  - {name: Aspire, ats: linkedin, aliases: [Aspire FT]}
+  - {name: Carro, ats: linkedin}
+  - {name: StashAway, ats: linkedin}
+  - {name: Endowus, ats: linkedin}
+  - {name: Syfe, ats: linkedin}
+  - {name: Atome, ats: linkedin, aliases: [Advance Intelligence Group, ADVANCE.AI]}
+  - {name: Coda Payments, ats: linkedin}
+  - {name: Crypto.com, ats: linkedin, aliases: [Foris DAX]}
+  - {name: Patsnap, ats: linkedin}

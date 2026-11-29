@@ -1,0 +1,10 @@
+.env
+data/*.db
+data/resumes/
+__pycache__/
+.venv/
+*.log
+data/*.db-journal
+.pytest_cache/
+*.egg-info/
+.DS_Store
