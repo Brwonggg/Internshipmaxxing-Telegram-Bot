@@ -19,7 +19,7 @@ from .sources import SOURCES, Company, SearchContext, make_client
 from .sources.boards import company_matches
 
 log = logging.getLogger(__name__)
-MIN_SCORE = 40  # minimum fit score for a job to appear in the digest
+MIN_SCORE = 60  # minimum fit score for a job to appear in the digest
 _lock = asyncio.Lock()
 
 
