@@ -21,7 +21,7 @@ from .polls import on_poll_answer, send_company_polls
 from .seed import seed_companies
 
 log = logging.getLogger("bot")
-WATCHDOG_EVERY = 600  # seconds
+WATCHDOG_EVERY = 300  # seconds
 
 
 # ---- access control: only allow-listed Telegram users ----------------------
@@ -41,7 +41,7 @@ async def gatekeeper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 def due_users(db: DB, now: datetime | None = None) -> list[int]:
     """Users whose digest hour has passed today (local time) and who haven't had one today.
-    Running this every few minutes also covers a Mac that was asleep at 8:00."""
+    Checked every 5 minutes and again right after the Mac wakes, so a Mac asleep at 8:00 catches up."""
     now = now or datetime.now(settings.tz)
     due = []
     for r in db.users():
@@ -139,7 +139,10 @@ def build_app():
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, on_text))
     app.add_error_handler(on_error)
 
-    app.job_queue.run_repeating(watchdog, interval=WATCHDOG_EVERY, first=15, name="digest-watchdog")
+    # If the Mac was asleep when a check was due, run it as soon as it wakes instead of skipping it
+    # (misfire_grace_time=None), and merge several missed checks into one (coalesce).
+    app.job_queue.run_repeating(watchdog, interval=WATCHDOG_EVERY, first=15, name="digest-watchdog",
+                                job_kwargs={"misfire_grace_time": None, "coalesce": True})
     return app
 
 
