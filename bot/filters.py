@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 
 from .models import JobPosting, Prefs
 
@@ -83,5 +84,32 @@ def role_ok(job: JobPosting, prefs: Prefs) -> bool:
     return True
 
 
+# Month each named term starts, for spotting terms that have already begun.
+TERM_START = {"spring": 1, "jan": 1, "january": 1, "feb": 2, "mar": 3, "march": 3, "apr": 4, "april": 4,
+              "may": 5, "summer": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8, "august": 8,
+              "fall": 9, "autumn": 9, "sep": 9, "sept": 9, "september": 9, "oct": 10, "october": 10,
+              "nov": 11, "november": 11, "dec": 12, "december": 12, "winter": 12}
+_TERM_WORD = r"\b(" + "|".join(sorted(TERM_START, key=len, reverse=True)) + r")\b"
+
+
+def term_passed(job: JobPosting, now: datetime | None = None) -> bool:
+    """True when the title names an internship term that has already started, e.g. "Summer 2026" in Nov 2026.
+    In a range like "(June - Dec 2027)" the start month is the first term word in the title."""
+    now = now or datetime.now(timezone.utc)
+    title = job.title.lower()
+    years = [int(y) for y in re.findall(r"\b(20\d\d)\b", title)]
+    if not years:
+        return False
+    year = min(years)
+    words = re.findall(_TERM_WORD, title)
+    if not words:
+        return year < now.year  # "Internship Programme 2025"
+    first, last = TERM_START[words[0]], TERM_START[words[-1]]
+    if len(years) == 1 and first > last:
+        year -= 1  # "Dec - Feb 2027" starts Dec 2026
+    return (year, first) < (now.year, now.month)
+
+
 def passes(job: JobPosting, prefs: Prefs) -> bool:
-    return location_ok(job, prefs) and seniority_ok(job, prefs) and role_ok(job, prefs)
+    return (location_ok(job, prefs) and seniority_ok(job, prefs) and role_ok(job, prefs)
+            and not term_passed(job))

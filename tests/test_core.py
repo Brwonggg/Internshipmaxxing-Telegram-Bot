@@ -401,3 +401,19 @@ async def test_digest_orders_established_then_startups_then_others(db, monkeypat
     assert len(sent) == 1
     assert text.index("Tracked companies") < text.index("ML Intern") < text.index("Startups") \
         < text.index("Backend Intern") < text.index("Other matches") < text.index("Software Intern")
+
+
+@pytest.mark.parametrize("title,passed", [
+    ("Software Engineer Intern (Summer 2026)", True),
+    ("[Keppel Internship Programme 2027] Intern, AI Platform (June - Dec 2027)", False),
+    ("Intern, Data (Jan - Jun 2027)", False),
+    ("Data Intern - Winter 2026", False),
+    ("Intern (Dec 2026 - Feb 2027)", False),
+    ("Intern (Dec - Feb 2026)", True),
+    ("Internship Programme 2025", True),
+    ("Internship Programme 2026", False),
+    ("Research Intern - AI", False),
+    ("Fall 2026 Software Intern", True),
+])
+def test_term_passed(title, passed):
+    assert filters.term_passed(job(title=title), NOW) is passed

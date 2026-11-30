@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime
 
 from .config import settings
 from .llm import client, model_kwargs
@@ -41,13 +42,15 @@ For each posting return:
 - role_label: short label like "SWE Intern – Backend", "ML Intern", "Data Analyst Intern", "Full-stack New Grad".
 - reason: as short as possible, max 10 words: the main pro, then "; ⚠️ " and the red flag only if there is one. Examples: "Backend + Python fit; ⚠️ may need clearance", "Direct LLM fit; ⚠️ PhD preferred", "Strong React fit".
 The seeker is based in Singapore: remote roles limited to other countries (e.g. "US only", "must be in EU") get a low score and a red flag.
-The seeker's own note overrides the resume where they conflict."""
+The seeker's own note overrides the resume where they conflict.
+Timing: today's date is given. A posting whose internship period has already started or ended gets score 0. If the seeker's note asks for a term that has already passed (e.g. "summer 2026" when it is now late 2026), treat it as wanting the next upcoming term and do not flag a timing mismatch for that."""
 
 BATCH = 40
 
 
 def _profile(prefs: Prefs) -> str:
     parts = [
+        f"Today's date: {datetime.now(settings.tz):%d %b %Y}",
         f"Wants seniority: {', '.join(prefs.seniority)}",
         f"Role types: {', '.join(prefs.role_types)}",
         f"Locations: {', '.join(prefs.locations)}",
