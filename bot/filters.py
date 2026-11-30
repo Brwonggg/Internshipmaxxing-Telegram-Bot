@@ -110,6 +110,18 @@ def term_passed(job: JobPosting, now: datetime | None = None) -> bool:
     return (year, first) < (now.year, now.month)
 
 
+def programme_candidate(job: JobPosting) -> bool:
+    """Postings for the first-year programmes section: everything from the programmes source, plus
+    job-board postings whose title names an early-years programme. Skips the tech-only role rules."""
+    from .sources.programmes import PROGRAMME_RE, SG_OR_VIRTUAL_RE, is_early_candidate
+    if term_passed(job):
+        return False
+    if job.programme_source or job.source in ("janestreet", "jibe"):
+        return True
+    return (bool(PROGRAMME_RE.search(job.title)) and is_early_candidate(job.title)
+            and bool(SG_OR_VIRTUAL_RE.search(f"{job.location} {job.title}") or job.remote))
+
+
 def passes(job: JobPosting, prefs: Prefs) -> bool:
     return (location_ok(job, prefs) and seniority_ok(job, prefs) and role_ok(job, prefs)
             and not term_passed(job))

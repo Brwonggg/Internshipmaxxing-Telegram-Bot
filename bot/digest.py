@@ -13,7 +13,7 @@ from . import filters
 from .config import settings
 from .db import DB
 from .models import JobPosting, dedupe
-from .rank import rank_jobs
+from .rank import classify_programmes, rank_jobs
 from .render import render_digest
 from .sources import SOURCES, Company, SearchContext, make_client
 from .sources.boards import company_matches
@@ -32,6 +32,7 @@ class Collected:
     jobs: list[JobPosting]
     ok: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
+    programme_ok: set[str] = field(default_factory=set)  # programme firms whose pages loaded this run
 
 
 def window_start(db: DB, user_id: int, now: datetime | None = None) -> datetime:
@@ -54,7 +55,8 @@ async def collect(db: DB, since: datetime, queries: list[str],
         async def run(src):
             try:
                 jobs = await asyncio.wait_for(src.fetch(client, ctx), src.timeout)
-                db.log_source(src.name, True, len(jobs))
+                partial = ", ".join(sorted(ctx.programme_failed)) if src.name == "programmes" else ""
+                db.log_source(src.name, True, len(jobs), f"failed: {partial}" if partial else None)
                 result.ok.append(src.name)
                 return jobs
             except Exception as e:  # noqa: BLE001 - one broken scraper must not stop the digest
@@ -65,7 +67,33 @@ async def collect(db: DB, since: datetime, queries: list[str],
 
         batches = await asyncio.gather(*(run(s) for s in SOURCES))
     result.jobs = [j for b in batches for j in b]
+    result.programme_ok = set(ctx.programme_ok)
     return result
+
+
+async def update_programmes(db: DB, user_id: int, jobs: list[JobPosting], ok_firms: set[str],
+                            today: str | None = None) -> None:
+    """Refresh the first-year programmes list: mark known ones as seen, classify new candidates,
+    then close the ones that are over."""
+    prefs = db.get_prefs(user_id)
+    cands = dedupe([j for j in jobs if filters.programme_candidate(j)])
+    new = []
+    for j in cands:
+        row = db.programme(user_id, j.dedup_key)
+        if row is None:
+            new.append(j)
+        elif row["status"] == "open":
+            db.programme_seen(user_id, j.dedup_key)
+    for j, ok, rolling in (await classify_programmes(new, prefs) if new else []):
+        db.add_programme(user_id, j, "open" if ok else "rejected", rolling)
+    today = today or datetime.now(settings.tz).date().isoformat()
+    closed = db.expire_programmes(user_id, today, ok_firms, {j.dedup_key for j in cands})
+    log.info("programmes for %s: %d candidates, %d new, %d closed", user_id, len(cands), len(new), closed)
+
+
+def is_open_programme(db: DB, user_id: int, j: JobPosting) -> bool:
+    row = db.programme(user_id, j.dedup_key)
+    return row is not None and row["status"] == "open"
 
 
 def select(db: DB, user_id: int, jobs: list[JobPosting], since: datetime) -> list[JobPosting]:
@@ -79,8 +107,8 @@ def select(db: DB, user_id: int, jobs: list[JobPosting], since: datetime) -> lis
     startup_norms = db.tracked_norms(user_id, startups=True)
     out = []
     for j in unique:
-        if db.already_sent(user_id, j.dedup_key):
-            continue
+        if db.already_sent(user_id, j.dedup_key) or is_open_programme(db, user_id, j):
+            continue  # open programmes have their own section
         j.startup = company_matches(j.company, startup_norms)
         j.tracked = j.startup or company_matches(j.company, established_norms)
         out.append(j)
@@ -109,15 +137,20 @@ async def send_digest(bot: Bot, db: DB, user_id: int, jobs: list[JobPosting], ch
     for j in jobs:
         db.store_job(j)
     ranked = await rank_jobs(jobs, prefs) if jobs else []
+    early = [j for j in ranked if j.first_year_ok]
+    for j in early:  # open to first-years: moves to the programmes section
+        if db.programme(user_id, j.dedup_key) is None:
+            db.add_programme(user_id, j, "open")
     for j in ranked:  # strict: drop anything not tech-aligned or weak
         if not j.aligned or j.score < MIN_SCORE:
             j.score = 0  # recorded as sent with score 0 so "show the rest" skips it
-    good = [j for j in ranked if j.score >= MIN_SCORE]
+    good = [j for j in ranked if j.score >= MIN_SCORE and not j.first_year_ok]
     sections, more = build_sections(good, prefs)
 
     today = datetime.now(settings.tz).strftime("%a %d %b")
-    text = render_digest(sections, today, more=more)
+    text = render_digest(sections, today, more=more, programmes=db.open_programmes(user_id))
     await bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+    db.mark_programmes_shown(user_id)
     for j in ranked:  # everything ranked counts as delivered, so "show the rest" can find it
         db.mark_sent(user_id, j)
     db.set_last_digest(user_id)
@@ -137,6 +170,10 @@ async def run_digest(bot: Bot, db: DB, user_ids: list[int] | None = None, manual
         got = await collect(db, since, queries, terms)
         for u in user_ids:
             try:
+                try:
+                    await update_programmes(db, u, got.jobs, got.programme_ok)
+                except Exception:  # noqa: BLE001 - the jobs digest still goes out
+                    log.exception("programmes update for user %s failed", u)
                 picked = select(db, u, got.jobs, window_start(db, u))
                 await send_digest(bot, db, u, picked, checked=len(got.jobs), failed=got.failed, manual=manual)
             except Exception:  # noqa: BLE001

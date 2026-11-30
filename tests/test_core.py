@@ -284,8 +284,8 @@ async def test_rank_parses_structured_output(db):
     class FakeCompletions:
         async def create(self, **kw):
             assert kw["response_format"]["json_schema"]["strict"] is True
-            content = '{"results": [{"i": 0, "tech_aligned": false, "score": 30, "role_label": "Ops Intern", "reason": "meh"},' \
-                      ' {"i": 1, "tech_aligned": true, "score": 90, "role_label": "ML Intern", "reason": "great fit"}]}'
+            content = '{"results": [{"i": 0, "tech_aligned": false, "first_year_ok": false, "score": 30, "role_label": "Ops Intern", "reason": "meh"},' \
+                      ' {"i": 1, "tech_aligned": true, "first_year_ok": true, "score": 90, "role_label": "ML Intern", "reason": "great fit"}]}'
             return NS(choices=[NS(message=NS(refusal=None, content=content), finish_reason="stop")])
 
     llm._client = NS(chat=NS(completions=FakeCompletions()))
@@ -417,3 +417,157 @@ async def test_digest_orders_established_then_startups_then_others(db, monkeypat
 ])
 def test_term_passed(title, passed):
     assert filters.term_passed(job(title=title), NOW) is passed
+
+
+# ---- first-year programmes ---------------------------------------------------
+
+from bot.sources.programmes import is_early_candidate, keep, parse_janestreet_programmes, parse_jibe  # noqa: E402
+
+
+@pytest.mark.parametrize("title,ok", [
+    ("FTTP (Hong Kong, March 21st - March 24th, 2027)", False),  # no early-years word in a bare name
+    ("SIG Discovery Programme: Quant Trading", True),
+    ("Goldman Sachs Spring Week 2027", True),
+    ("IMC Launchpad", True),
+    ("Campus Python Software Engineer (Intern)", True),
+    ("Senior Quantitative Researcher", False),
+    ("Software Developer - Internal Compute Frameworks (Python)", False),
+    ("PhD Discovery Summit (On-site)", False),
+    ("Software Engineer (C++ or Python) – 2027 Grads", False),
+])
+def test_is_early_candidate(title, ok):
+    assert is_early_candidate(title) is ok
+
+
+def test_janestreet_feed_keeps_open_university_sessions():
+    data = [
+        {"name": "FTTP", "category_filter": ["University"], "sessions": [
+            {"id": "fttp-hkg", "office": "HKG", "dates": "March 21st - March 24th, 2027",
+             "deadline": "2027-01-31T23:59:59+08:00", "apply_page": "/apply-fttp-hkg"},
+            {"id": "fttp-old", "office": "HKG", "dates": "May 2026", "deadline": "2026-03-15T23:59:59+08:00",
+             "apply_page": "/apply-old"}]},
+        {"name": "Portal", "category_filter": ["University"], "sessions": [
+            {"id": "portal-v", "office": "SGP", "designate_as_virtual": True, "deadline": "2027-02-01T00:00:00+08:00",
+             "apply_page": "/apply-portal"}]},
+        {"name": "Visiting Researcher", "category_filter": ["PhD"], "sessions": [
+            {"id": "vr", "office": "NYC", "deadline": "2099-12-31T23:59:59+00:00", "apply_page": "/apply-vr"}]},
+    ]
+    out = parse_janestreet_programmes(data, NOW)
+    assert [(j.title.split(" (")[0], j.location, j.deadline) for j in out] == [
+        ("FTTP", "Hong Kong", "2027-01-31"), ("Portal", "Virtual", "2027-02-01")]
+    assert out[0].url == "https://www.janestreet.com/join-jane-street/apply-fttp-hkg/"
+    assert out[1].remote and keep(out[1]) and not keep(out[0])  # Hong Kong in-person is dropped
+
+
+def test_parse_jibe():
+    data = {"jobs": [{"data": {"req_id": "14555", "title": "Discovery Event: Women at Susquehanna (Virtual)",
+                               "city": "Dublin", "country": "Ireland", "posted_date": "2026-11-24T14:13:00+0000",
+                               "apply_url": "https://careers-sig.icims.com/jobs/14555/login", "description": "<p>Hi</p>"}}]}
+    [j] = parse_jibe(data, "SIG")
+    assert j.remote and j.posted_at == datetime(2026, 11, 24, 14, 13, tzinfo=timezone.utc) and keep(j)
+
+
+def test_programme_candidate():
+    assert filters.programme_candidate(job(title="Insight Day 2027", source="linkedin"))
+    assert not filters.programme_candidate(job(title="Insight Day 2027", location="London", source="linkedin"))
+    assert not filters.programme_candidate(job(title="Backend Intern", source="linkedin"))
+    assert filters.programme_candidate(job(title="Backend Intern", programme_source=True))
+    assert not filters.programme_candidate(job(title="Insight Week (Summer 2025)", source="linkedin"))
+
+
+def _prog(db, title, status="open", deadline="", from_list=True, company="Jane Street", ext="1"):
+    j = job(title=title, company=company, external_id=ext, programme_source=from_list, deadline=deadline)
+    j.role_label, j.reason, j.score = title, "fit", 70
+    db.add_programme(1, j, status)
+    return j
+
+
+def test_programme_expiry(db):
+    late = _prog(db, "Old Insight", deadline="2026-11-28")
+    today_dl = _prog(db, "Today Insight", deadline="2026-11-29")
+    gone = _prog(db, "Gone Insight")
+    failed_firm = _prog(db, "SIG Discovery", company="SIG")
+    search = _prog(db, "Search Insight", from_list=False, company="ION")
+    db.conn.execute("UPDATE programmes SET last_seen='2026-09-01T00:00:00+00:00' WHERE title='Search Insight'")
+    ok = {"Jane Street"}  # SIG's page failed this run
+    seen = {today_dl.dedup_key}
+    db.expire_programmes(1, "2026-11-29", ok, seen)
+    status = {r["title"] for r in db.open_programmes(1)}
+    assert status == {"Today Insight", "Gone Insight", "SIG Discovery"}  # one miss is not enough
+    db.expire_programmes(1, "2026-11-29", ok, seen)
+    assert {r["title"] for r in db.open_programmes(1)} == {"Today Insight", "SIG Discovery"}
+    assert late and gone and failed_firm and search
+
+
+async def test_update_programmes_classifies_once_and_keeps_low_scores(db, monkeypatch):
+    from bot import digest
+    calls = []
+
+    async def fake_classify(jobs, prefs):
+        calls.append([j.title for j in jobs])
+        out = []
+        for j in jobs:
+            j.role_label, j.reason = j.title, "fit"
+            j.score = 20 if "Spring" in j.title else 80
+            out.append((j, "HK" not in j.title, False))
+        return out
+
+    monkeypatch.setattr(digest, "classify_programmes", fake_classify)
+    cands = [job(title="Goldman Spring Week", programme_source=True, company="GS"),
+             job(title="HK Insight Programme", programme_source=True, company="X", external_id="2"),
+             job(title="Backend Intern", source="linkedin", external_id="3")]
+    await digest.update_programmes(db, 1, cands, {"GS", "X"}, today="2026-11-29")
+    await digest.update_programmes(db, 1, cands, {"GS", "X"}, today="2026-11-29")
+    assert calls == [["Goldman Spring Week", "HK Insight Programme"]]  # second run reuses stored results
+    assert [(r["title"], r["score"]) for r in db.open_programmes(1)] == [("Goldman Spring Week", 20)]
+
+
+def test_render_programmes_first_and_jobs_trimmed(db):
+    for i in range(3):
+        _prog(db, f"Insight {i}", deadline=f"2027-01-0{3 - i}", ext=str(i), company=f"Firm{i}")
+    db.mark_programmes_shown(1)
+    _prog(db, "Brand New Discovery", ext="9", company="SIG")
+    progs = db.open_programmes(1)
+    assert [p["title"] for p in progs][:3] == ["Insight 2", "Insight 1", "Insight 0"]  # nearest deadline first
+    jobs = [job(title=f"Backend Intern {i} " + "x" * 300, external_id=str(i)) for i in range(30)]
+    for j in jobs:
+        j.reason = "fit"
+    text = render_digest([("🔭 <b>Other matches</b>", jobs)], "Mon 30 Nov", programmes=progs)
+    assert len(text) <= 4096
+    assert text.index("First-year programmes") < text.index("Other matches")
+    assert "🆕" in text and "Brand New Discovery" in text and "Deadline 1 Jan 2027" in text
+    assert text.count("🆕") == 1 and "+" in text.rsplit("\n", 1)[-1]  # jobs were cut, not programmes
+
+
+async def test_first_year_jobs_move_to_programmes(db, monkeypatch):
+    from bot import digest
+
+    async def fake_rank(jobs, prefs):
+        for j in jobs:
+            j.aligned, j.score, j.role_label, j.reason = True, 80, j.title, "fit"
+            j.first_year_ok = "Open" in j.title
+        return jobs
+
+    monkeypatch.setattr(digest, "rank_jobs", fake_rank)
+    sent = []
+
+    class Bot:
+        async def send_message(self, chat_id, text, **kw):
+            sent.append(text)
+
+    jobs = [job(title="Backend Intern"), job(title="Open Year SWE Intern", external_id="2", company="Shopee")]
+    await digest.send_digest(Bot(), db, 1, jobs, checked=2, failed=[])
+    body = sent[0]
+    assert body.count("Open Year SWE Intern") == 1 and body.index("Open Year") < body.index("Other matches")
+    assert [r["title"] for r in db.open_programmes(1)] == ["Open Year SWE Intern"]
+    assert all(r["shown_full"] for r in db.open_programmes(1))
+
+
+async def test_list_programmes_tool(db):
+    from bot.agent import ToolContext, run_tool
+    _prog(db, "IMC Launchpad", deadline="2027-01-10", company="IMC")
+    ctx = ToolContext(db=db, user_id=1, send_polls=None, start_digest=None)
+    import json
+    out = json.loads(await run_tool(ctx, "list_programmes", {"query": "imc"}))
+    assert out == [{"name": "IMC Launchpad", "company": "IMC", "link": "https://example.com/j/1",
+                    "deadline": "2027-01-10", "why": "fit"}]

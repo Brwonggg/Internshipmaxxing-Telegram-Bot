@@ -46,6 +46,9 @@ class SearchContext:
     companies: list[Company] = field(default_factory=list)  # tracked companies (all users)
     location: str = "Singapore"
     seniority_terms: list[str] = field(default_factory=lambda: ["intern"])
+    # Filled in by the programmes source: firms whose pages loaded / failed this run
+    programme_ok: set[str] = field(default_factory=set)
+    programme_failed: set[str] = field(default_factory=set)
 
 
 # A source is just an async callable plus a name.

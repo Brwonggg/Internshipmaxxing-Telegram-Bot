@@ -1,0 +1,31 @@
+# Firms checked every day for first/second-year programmes (insight days, discovery
+# programmes, spring weeks) and internships open to early-year students.
+# Kept apart from companies_seed.yaml so these firms don't show up in the company polls
+# or count as "tracked" in the jobs sections.
+#
+# ats: greenhouse | janestreet | jibe
+#   greenhouse: slug = board token
+#   janestreet: Jane Street's own programmes feed (FTTP, FOCUS, INSIGHT, Portal, ...)
+#   jibe:       slug = careers site root with a /api/jobs endpoint
+# Firms with no public board (Citadel, Two Sigma, QRT, XTX, Google, Goldman Sachs,
+# JPMorgan, OCBC, UOB, ...) are covered by the keyword searches on LinkedIn and
+# MyCareersFuture instead. Banks on Workday (Citi, Morgan Stanley, DBS) are left out:
+# Workday answers scripted requests with HTTP 429.
+
+Quant & prop trading:
+  - {name: Jane Street, ats: janestreet}
+  - {name: Jane Street, ats: greenhouse, slug: janestreet}
+  - {name: Susquehanna (SIG), ats: jibe, slug: "https://careers.sig.com"}
+  - {name: Optiver, ats: greenhouse, slug: optiverus}
+  - {name: IMC Trading, ats: greenhouse, slug: imc}
+  - {name: DRW, ats: greenhouse, slug: drweng}
+  - {name: Hudson River Trading, ats: greenhouse, slug: wehrtyou}
+  - {name: Jump Trading, ats: greenhouse, slug: jumptrading}
+  - {name: Tower Research Capital, ats: greenhouse, slug: towerresearchcapital}
+  - {name: Virtu Financial, ats: greenhouse, slug: virtu}
+  - {name: Akuna Capital, ats: greenhouse, slug: akunacapital}
+  - {name: Flow Traders, ats: greenhouse, slug: flowtraders}
+  - {name: Five Rings, ats: greenhouse, slug: fiveringsllc}
+  - {name: Squarepoint Capital, ats: greenhouse, slug: squarepointcapital}
+  - {name: Point72, ats: greenhouse, slug: point72}
+

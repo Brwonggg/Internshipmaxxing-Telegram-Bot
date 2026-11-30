@@ -17,6 +17,7 @@ HISTORY_LIMIT = 20  # messages kept between turns (user + assistant text only)
 MAX_STEPS = 8
 
 SYSTEM = """You are a personal job-hunting assistant inside Telegram. Every morning the bot sends the user a digest of internship/job postings from the last 24h (Singapore + remote), ranked against their resume.
+The digest also has a "First-year programmes" section: insight days, discovery programmes, spring weeks and internships open to first-years (Singapore or virtual), listed until their deadline passes or they disappear.
 You help them change what they track and how, and find jobs from recent digests.
 Use the tools to act; never claim a change you didn't make with a tool. Keep replies short (1-4 lines), friendly, and plain text (Telegram). When listing jobs include the title, company and link.
 Valid seniority values: internship, new_grad, junior, mid. Valid role_types: swe, data_ml_ai, product, design. Locations are free text such as singapore, remote, or a city.
@@ -53,6 +54,10 @@ TOOLS: list[dict[str, Any]] = [
          "query": {"type": "string", "description": "Words to match in title/company/label, or empty"},
          "days": {"type": "integer", "description": "How far back (default 7)"},
          "limit": {"type": "integer", "description": "Max results (default 10)"}}}},
+    {"name": "list_programmes",
+     "description": "List the first-year programmes (insight days, discovery programmes, spring weeks, first-year internships) that are open now, nearest deadline first.",
+     "input_schema": {"type": "object", "properties": {
+         "query": {"type": "string", "description": "Words to match in name/company, or empty for all"}}}},
 ]
 
 
@@ -94,6 +99,13 @@ async def run_tool(ctx: ToolContext, name: str, args: dict) -> str:
         hits.sort(key=lambda r: r["score"] or 0, reverse=True)
         return json.dumps([{**_job_row(r), "score": r["score"], "why": r["reason"]}
                            for r in hits[: int(args.get("limit") or 10)]])
+    if name == "list_programmes":
+        q = (args.get("query") or "").lower().split()
+        rows = [r for r in db.open_programmes(uid)
+                if all(w in f"{r['title']} {r['company']} {r['role_label']}".lower() for w in q)]
+        return json.dumps([{"name": r["role_label"] or r["title"], "company": r["company"], "link": r["url"],
+                            "deadline": r["deadline"] or ("rolling" if r["rolling"] else "unknown"),
+                            "why": r["reason"]} for r in rows])
     return f"Unknown tool {name}"
 
 

@@ -63,6 +63,22 @@ CREATE TABLE IF NOT EXISTS source_runs (
     count INTEGER NOT NULL DEFAULT 0,
     error TEXT
 );
+CREATE TABLE IF NOT EXISTS programmes (
+    user_id INTEGER NOT NULL,
+    dedup_key TEXT NOT NULL,
+    title TEXT, company TEXT, url TEXT, source TEXT,
+    role_label TEXT, reason TEXT, score INTEGER NOT NULL DEFAULT 0,
+    deadline TEXT,              -- ISO date, NULL when unknown
+    rolling INTEGER NOT NULL DEFAULT 0,
+    from_list INTEGER NOT NULL DEFAULT 0,  -- 1 = from the curated firm list, 0 = from a keyword search
+    status TEXT NOT NULL,       -- open | rejected | closed
+    first_seen TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    missed_checks INTEGER NOT NULL DEFAULT 0,
+    shown_full INTEGER NOT NULL DEFAULT 0,
+    closed_at TEXT,
+    PRIMARY KEY (user_id, dedup_key)
+);
 CREATE TABLE IF NOT EXISTS chat_history (
     user_id INTEGER PRIMARY KEY,
     messages TEXT NOT NULL
@@ -216,6 +232,61 @@ class DB:
             "SELECT j.*, s.score, s.reason, s.sent_at FROM sent_jobs s JOIN jobs j ON j.id=s.job_id "
             "WHERE s.user_id=? AND s.sent_at >= datetime('now', ?) ORDER BY s.sent_at DESC LIMIT ?",
             (user_id, f"-{days} days", limit)))
+
+    # ---- first-year programmes ----------------------------------------
+    def programme(self, user_id: int, dedup_key: str) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM programmes WHERE user_id=? AND dedup_key=?",
+                                 (user_id, dedup_key)).fetchone()
+
+    def add_programme(self, user_id: int, j: JobPosting, status: str, rolling: bool = False) -> None:
+        """Record a newly classified posting. Rejected ones are kept so they aren't classified again."""
+        now = now_iso()
+        self.conn.execute(
+            "INSERT OR REPLACE INTO programmes(user_id, dedup_key, title, company, url, source, role_label, reason, "
+            "score, deadline, rolling, from_list, status, first_seen, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (user_id, j.dedup_key, j.title, j.company, j.best_link, j.source, j.role_label, j.reason, j.score,
+             j.deadline or None, int(rolling), int(j.programme_source), status, now, now))
+        self.conn.commit()
+
+    def programme_seen(self, user_id: int, dedup_key: str) -> None:
+        self.conn.execute("UPDATE programmes SET last_seen=?, missed_checks=0 WHERE user_id=? AND dedup_key=?",
+                          (now_iso(), user_id, dedup_key))
+        self.conn.commit()
+
+    def open_programmes(self, user_id: int) -> list[sqlite3.Row]:
+        """Open programmes, nearest deadline first (unknown deadlines last), then best score."""
+        return list(self.conn.execute(
+            "SELECT * FROM programmes WHERE user_id=? AND status='open' "
+            "ORDER BY deadline IS NULL, deadline, score DESC, first_seen", (user_id,)))
+
+    def expire_programmes(self, user_id: int, today: str, ok_companies: set[str], seen: set[str],
+                          search_days: int = 30) -> int:
+        """Close programmes that are over. Returns how many were closed.
+        - deadline before today
+        - from the firm list: missed in 2 successful checks of that firm in a row
+        - from a keyword search: not seen for `search_days`"""
+        now = now_iso()
+        closed = self.conn.execute(
+            "UPDATE programmes SET status='closed', closed_at=? WHERE user_id=? AND status='open' AND deadline < ?",
+            (now, user_id, today)).rowcount
+        for r in self.conn.execute("SELECT dedup_key, company FROM programmes WHERE user_id=? AND status='open' "
+                                   "AND from_list=1", (user_id,)).fetchall():
+            if r["dedup_key"] in seen or r["company"] not in ok_companies:
+                continue  # still listed, or the firm's page failed this time
+            self.conn.execute("UPDATE programmes SET missed_checks=missed_checks+1 WHERE user_id=? AND dedup_key=?",
+                              (user_id, r["dedup_key"]))
+        closed += self.conn.execute(
+            "UPDATE programmes SET status='closed', closed_at=? WHERE user_id=? AND status='open' AND missed_checks>=2",
+            (now, user_id)).rowcount
+        closed += self.conn.execute(
+            "UPDATE programmes SET status='closed', closed_at=? WHERE user_id=? AND status='open' AND from_list=0 "
+            "AND last_seen < datetime('now', ?)", (now, user_id, f"-{search_days} days")).rowcount
+        self.conn.commit()
+        return closed
+
+    def mark_programmes_shown(self, user_id: int) -> None:
+        self.conn.execute("UPDATE programmes SET shown_full=1 WHERE user_id=? AND status='open'", (user_id,))
+        self.conn.commit()
 
     # ---- source health ---------------------------------------------------
     def log_source(self, source: str, ok: bool, count: int = 0, error: str | None = None) -> None:

@@ -26,7 +26,9 @@ async def status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             lines.append(f"⚪ {s.name}{tag}: not run yet")
             continue
         when = datetime.fromisoformat(r["ran_at"]).astimezone(settings.tz).strftime("%d %b %H:%M")
-        if r["ok"]:
+        if r["ok"] and r["error"]:  # ran, but some pages failed (e.g. a programme firm's site)
+            lines.append(f"🟡 {s.name}{tag}: {r['count']} postings ({when}); {escape(r['error'][:120])}")
+        elif r["ok"]:
             lines.append(f"🟢 {s.name}{tag}: {r['count']} postings ({when})")
         else:
             lines.append(f"🔴 {s.name}{tag}: failed {when}: {escape((r['error'] or '')[:120])}")

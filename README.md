@@ -79,6 +79,10 @@ Then add `"<name>"` to `MODULES` in `bot/commands/__init__.py`. It appears in Te
 | LinkedIn | Logged-out guest search; never uses your account. Tracked companies without their own board are searched first; when LinkedIn rate-limits, the bot waits and retries (up to ~13 min) | ✅ working |
 | SimplifyJobs internship list | GitHub JSON | ✅ working |
 | Hacker News "Who is hiring" | Algolia API | ✅ working (few SG/remote internships) |
+| First-year programmes | Firm list in `data/programmes_seed.yaml` (Greenhouse boards, Jane Street's programmes feed, SIG's Jibe API) plus 30-day keyword searches on MyCareersFuture and LinkedIn | ✅ working (tested 30 Nov 2026) |
+
+### First-year programmes section
+The digest opens with **🎓 First-year programmes**: insight days, discovery programmes, spring weeks, and internships open to first-years, held in Singapore or virtually. The AI checks each new posting once (eligible for a Year 1? Singapore or virtual? deadline?) and remembers the answer. Open programmes stay listed every day: new ones in full, ones you've already seen as one line, nearest deadline first. A programme leaves the list the day after its deadline, or when its source stops listing it (2 successful checks of the firm's page, or 30 days for search results). Ask the bot "what programmes are open?" for the full list. Banks on Workday (Citi, Morgan Stanley, DBS) can't be read by script, so banks are found through the keyword searches.
 
 Companies can have aliases in `data/companies_seed.yaml` (e.g. Meta = Facebook), so jobs listed under another name still count as tracked. Companies whose careers sites have no public API (Google, Meta, Microsoft, Apple, banks, etc.) are found through LinkedIn, MyCareersFuture and the other boards. Some curated companies may be missed if their board isn't found; `/status` and `python -m bot.seed --refresh` help here.
 

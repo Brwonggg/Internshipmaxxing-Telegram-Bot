@@ -26,6 +26,9 @@ class JobPosting:
     tracked: bool = False
     startup: bool = False  # tracked company from the startup poll group
     aligned: bool = True  # strict tech-interest check from the ranker
+    first_year_ok: bool = False  # ranker thinks a Year 1 student could realistically get it
+    programme_source: bool = False  # came from the first-year programmes firm list
+    deadline: str = ""  # application deadline as ISO date, when the source gives one
     id: int | None = None  # DB row id once stored
 
     @property

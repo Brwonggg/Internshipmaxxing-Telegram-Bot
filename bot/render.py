@@ -34,17 +34,70 @@ def job_entry(j: JobPosting) -> str:
     return "\n".join(lines)
 
 
-def render_digest(sections: list[tuple[str, list[JobPosting]]], today: str,
-                  more: int = 0, limit: int = TG_LIMIT) -> str:
-    """One message: a header, then each (title, jobs) section in order, skipping empty ones.
-    Jobs are added best-first until the next one would not fit; the rest are summarized as '+N more'."""
-    if not any(jobs for _, jobs in sections):
-        return f"☀️ <b>Job digest · {today}</b>\nNo new matches today."
+PROGRAMMES_TITLE = "🎓 <b>First-year programmes</b>"
 
+
+def deadline_text(deadline: str | None, rolling: bool = False) -> str:
+    if deadline:
+        try:
+            return "Deadline " + datetime.fromisoformat(deadline).strftime("%-d %b %Y")
+        except ValueError:
+            pass
+    return "Rolling" if rolling else "Deadline unknown"
+
+
+def programme_entry(p, full: bool) -> str:
+    """p is a programmes row (or any mapping with the same keys). New ones get the full entry,
+    ones already shown get one line."""
+    label = escape(p["role_label"] or p["title"])
+    link = escape(p["url"] or "", quote=True)
+    when = deadline_text(p["deadline"], bool(p["rolling"]))
+    if not full:
+        return f'<a href="{link}">{label}</a> · {escape(p["company"])} · {when}'
+    lines = [f'🆕 <b><a href="{link}">{label}</a></b> · {escape(p["company"])}', f"{when} · {p['source']}"]
+    if p["reason"]:
+        lines.append(escape(p["reason"]))
+    return "\n".join(lines)
+
+
+def render_programmes(programmes: list, limit: int) -> str:
+    """The programmes section: new ones first (full entry each), then the rest as one line each,
+    in the given order (nearest deadline first). Trimmed only if it alone would not fit."""
+    if not programmes:
+        return ""
+    full = [programme_entry(p, True) for p in programmes if not p["shown_full"]]
+    short = [programme_entry(p, False) for p in programmes if p["shown_full"]]
+    kept_full, kept_short, dropped = [], [], 0
+    size = len(PROGRAMMES_TITLE) + 60  # room for the "+N more" line
+    for entry, bucket, sep in [(e, kept_full, 2) for e in full] + [(e, kept_short, 1) for e in short]:
+        if size + len(entry) + sep > limit:
+            dropped += 1
+            continue
+        bucket.append(entry)
+        size += len(entry) + sep
+    blocks = [PROGRAMMES_TITLE, *kept_full] + (["\n".join(kept_short)] if kept_short else [])
+    text = "\n\n".join(blocks)
+    if dropped:
+        text += f"\n+{dropped} more programmes, ask me “what programmes are open?”"
+    return text
+
+
+def render_digest(sections: list[tuple[str, list[JobPosting]]], today: str,
+                  more: int = 0, limit: int = TG_LIMIT, programmes: list | None = None) -> str:
+    """One message: a header, the first-year programmes section (always in full), then each
+    (title, jobs) section in order, skipping empty ones. Jobs are added best-first until the next
+    one would not fit; the rest are summarized as '+N more'."""
     header = f"☀️ <b>Job digest · {today}</b>"
     footer_room = 80  # space reserved for the "+N more" line
+    prog = render_programmes(programmes or [], limit - len(header) - footer_room - 2)
+    if not any(jobs for _, jobs in sections) and not prog:
+        return f"{header}\nNo new matches today."
+
     parts = [header]
     size = len(header)
+    if prog:
+        parts.append(prog)
+        size += len(prog) + 2
     left_out = more  # jobs already beyond the per-section caps
     for title, group in sections:
         if not group:
